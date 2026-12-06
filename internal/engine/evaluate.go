@@ -30,7 +30,11 @@ type Trial struct {
 	Reason  string    `json:"reason"`
 	Before  Window    `json:"before"`
 	After   Window    `json:"after"`
-	// Delta is the change in the policy's target stall, as a percentage of the baseline.
+	// Target is what the policy should reduce; BeforeTarget and AfterTarget are percentages of time.
+	Target       string  `json:"target"`
+	BeforeTarget float64 `json:"before_target"`
+	AfterTarget  float64 `json:"after_target"`
+	// Delta is the change in the target, as a percentage of the baseline.
 	Delta   float64 `json:"delta_percent"`
 	Verdict Verdict `json:"verdict"`
 	Detail  string  `json:"detail"`
@@ -39,9 +43,10 @@ type Trial struct {
 // judge compares two windows. natural is the mean Delta of control trials: what
 // pressure does with no intervention. Policies fire when pressure peaks, so some
 // improvement always follows; only the part beyond natural counts.
-func judge(e *config.Evaluation, res int, before, after Window, natural float64) (delta float64, v Verdict, detail string) {
-	if before.Some[res] > 0 {
-		delta = 100 * (after.Some[res] - before.Some[res]) / before.Some[res]
+func judge(e *config.Evaluation, t *Trial, natural float64) (delta float64, v Verdict, detail string) {
+	before, after := t.Before, t.After
+	if t.BeforeTarget > 0 {
+		delta = 100 * (t.AfterTarget - t.BeforeTarget) / t.BeforeTarget
 	}
 	for r := range before.Some {
 		for _, x := range []struct {
@@ -65,9 +70,9 @@ func judge(e *config.Evaluation, res int, before, after Window, natural float64)
 	case v == Regressed:
 		return delta, v, detail
 	}
-	detail = fmt.Sprintf("%s stall %.1f%% to %.1f%% (%+.0f%%; without changes %+.0f%%)",
-		metrics.ResourceNames[res], before.Some[res], after.Some[res], delta, natural)
-	if before.Some[res]-after.Some[res] >= e.MinChange && natural-delta >= e.ImprovementPercent {
+	detail = fmt.Sprintf("%s %.1f%% to %.1f%% (%+.0f%%; without changes %+.0f%%)",
+		t.Target, t.BeforeTarget, t.AfterTarget, delta, natural)
+	if t.BeforeTarget-t.AfterTarget >= e.MinChange && natural-delta >= e.ImprovementPercent {
 		return delta, Improved, detail
 	}
 	return delta, Neutral, detail

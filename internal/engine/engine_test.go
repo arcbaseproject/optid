@@ -267,3 +267,66 @@ func TestIOPriorityNeedsCapableScheduler(t *testing.T) {
 		t.Fatal("placebo change proposed")
 	}
 }
+
+// Deprioritising moves waiting rather than removing it: PSI stays at 100%, and
+// only the other processes' wait shows the effect.
+func TestNiceJudgedByOthersWaiting(t *testing.T) {
+	for _, x := range []struct {
+		after float64
+		want  Verdict
+	}{{0.1, Improved}, {0.5, Neutral}} {
+		r := newRig(t, 0)
+		r.ledger.Trials = []Trial{{Policy: "nice", Control: true, Verdict: Neutral}}
+		r.cfg.Evaluation.MinControls = 1
+		r.cfg.Policies.Nice.Enabled, r.cfg.Policies.Nice.Processes = true, []string{"bg"}
+		r.e = New(r.cfg, r.mgr, r.ledger, r.e.logf)
+		r.e.coin = func() float64 { return 1 }
+		st := r.e.states[1]
+		applied := false
+		// Stands in for the real change; swappiness is merely something observable.
+		st.plan = func(*Input) ([]settings.Change, string) {
+			return []settings.Change{{Target: "sysctl:vm.swappiness", Value: "61"}}, "test"
+		}
+		var d metrics.RunDelay
+		for range 140 {
+			r.now = r.now.Add(time.Second)
+			r.s.Time = r.now
+			r.s.ContextTotal += 1000
+			p := &r.s.Pressure[metrics.CPU].Some
+			p.Avg10, p.TotalUS = 100, p.TotalUS+1e6
+			applied = r.swappiness() == "61"
+			wait := 0.5
+			if applied {
+				wait = x.after
+			}
+			d.Run += uint64(1e9 * (1 - wait))
+			d.Wait += uint64(1e9 * wait)
+			r.e.Step(&Input{Root: r.root, Cfg: r.cfg, Sample: &r.s, Get: r.mgr.Get, Workload: "cpu-intensive",
+				RunDelays: func(skip func(string) bool) map[int]metrics.RunDelay {
+					if !skip("bg") || skip("fg") {
+						t.Fatal("wrong processes measured")
+					}
+					return map[int]metrics.RunDelay{7: d}
+				}})
+		}
+		if got := r.last(); got.Policy != "nice" || got.Control || got.Verdict != x.want {
+			t.Fatalf("want %s: %+v", x.want, got)
+		}
+		if kept := r.swappiness() == "61"; kept != (x.want == Improved) {
+			t.Fatal("kept:", kept)
+		}
+	}
+}
+
+func TestLaggingAverageStartsNoTrial(t *testing.T) {
+	r := newRig(t, 3)
+	for range 100 { // avg10 high, but the cumulative counter is flat
+		r.now = r.now.Add(time.Second)
+		r.s.Time = r.now
+		r.s.Pressure[metrics.Mem].Some.Avg10 = 20
+		r.e.Step(&Input{Root: r.root, Cfg: r.cfg, Sample: &r.s, Get: r.mgr.Get, Workload: r.wl})
+	}
+	if r.e.trial != nil || len(r.ledger.Trials) != 3 {
+		t.Fatal("trial without real stalls")
+	}
+}

@@ -32,6 +32,8 @@ make check                # gofmt, vet, tests, build
    stabilisation period, Optid measures again.
 5. **Judge.** It compares stall time from cumulative kernel counters. If the workload,
    CPU use or context-switch rate changed too much, the result is *inconclusive*.
+   `nice` is judged by how long other processes wait for a CPU, because lowering a
+   priority moves waiting around without reducing the system's total.
 6. **Keep or undo.** Only *improved* changes stay, until PSI stays below `exit`.
    Neutral, regressed and inconclusive changes are rolled back.
 
@@ -180,6 +182,23 @@ least five of each, and compare the spread as well as the mean. The measure of
 success is `elapsed_seconds`; stall percentages help explain it. Lower
 resource use alone is not an improvement.
 
+### Results so far
+
+Only `nice` has been benchmarked: a fixed CPU-bound job on a 4-CPU Void Linux VM
+(Linux 7.3), competing with four background spinning threads. This is a best case,
+with short trial windows and runs alternating between off and on.
+
+| Condition | Seconds |
+|---|---|
+| no background load | 39.8 (1 run) |
+| background load, Optid off | 75.3 to 76.3 (5 runs) |
+| background load, Optid on | 47.5 to 47.8 (5 runs) |
+| background in a separate session, off | 79.9, 81.9 |
+| background in a separate session, on | 75.6, 80.0 |
+
+In separate sessions, scheduler autogrouping cancels the effect. Optid judged
+those trials neutral and undid the change each time.
+
 ## Overhead
 
 Measured once, in dry run with two policies enabled, on a Ryzen 5 5600G (12 threads,
@@ -211,13 +230,19 @@ never modify the host.
 
 ## Known limitations
 
-- **No policy has been shown to help yet.** The defaults are reasoned, not tuned.
+- **Only `nice` has been shown to help**, in one synthetic benchmark. The other defaults
+  are reasoned, not tuned.
+- `io_priority` and `cgroup_memory` make some processes wait for the sake of others, but are
+  judged by system-wide stalls, so Optid may undo them even when they help.
+- `cgroup_memory` needs cgroup v2 at `/sys/fs/cgroup`. Void mounts it elsewhere by default;
+  set `CGROUP_MODE=unified` in `/etc/rc.conf` and reboot.
+- With zswap in front of zram, the zram figures miss pages that zswap holds.
 - Policies need PSI (Linux 4.20+ with `CONFIG_PSI`). Without it Optid only monitors.
 - Trials cannot observe an application's throughput or latency, only stalls, and the
   verdicts use thresholds rather than statistical tests.
 - Other tuners (ananicy-cpp, power-profiles-daemon, TuneD) may manage the same settings.
   Optid yields when it notices, but it is better to leave the policy off.
-- With scheduler autogrouping, `nice` has little effect between sessions. Children
+- With scheduler autogrouping, `nice` has no useful effect between sessions. Children
   started while a process is deprioritised inherit its priority and are not restored.
 - Thermal throttle counts exist only on Intel; elsewhere Optid uses temperature alone.
 - Gaming detection uses process names and system activity, not GPU load.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"optid/internal/config"
+	"optid/internal/metrics"
 	"optid/internal/settings"
 )
 
@@ -25,6 +26,9 @@ type running struct {
 	st      *state
 	started time.Time
 	measure time.Time // zero while stabilising
+	// For yield policies: the last snapshot, and whether the baseline is still being taken.
+	delays   map[int]metrics.RunDelay
+	baseline bool
 }
 
 // Engine runs at most one trial at a time, so that an effect has one cause.
@@ -66,7 +70,7 @@ func (e *Engine) Step(in *Input) {
 		return
 	}
 	if e.trial != nil {
-		e.advance(now)
+		e.advance(in, now)
 		return // nothing else changes while measuring
 	}
 	for _, st := range e.states {
@@ -115,6 +119,10 @@ func (e *Engine) consider(st *state, in *Input, now time.Time) bool {
 	if !ok || base.Seconds < 0.7*float64(ev.Baseline) {
 		return skip("not enough samples for a baseline")
 	}
+	// avg10 lags, so stalls may already have ended.
+	if base.Some[st.res] < st.cfg.Enter {
+		return skip("pressure is already easing")
+	}
 	if base.Workload == "" {
 		return skip("workload is changing")
 	}
@@ -123,6 +131,20 @@ func (e *Engine) consider(st *state, in *Input, now time.Time) bool {
 		return skip(reason)
 	}
 
+	if st.yield != nil {
+		e.trial = &running{st: st, started: now, baseline: true, delays: e.delays(st, in)}
+		return true
+	}
+	return e.begin(st, now, base, changes, reason)
+}
+
+func (e *Engine) delays(st *state, in *Input) map[int]metrics.RunDelay {
+	return in.RunDelays(func(name string) bool { return config.Match(st.yield, name) })
+}
+
+// begin applies the changes, unless this is a control, and starts measuring.
+func (e *Engine) begin(st *state, now time.Time, base Window, changes []settings.Change, reason string) bool {
+	ev := &e.cfg.Evaluation
 	_, controls := e.ledger.natural(st.name)
 	control := e.cfg.DryRun || controls < ev.MinControls || e.coin() < ev.ControlFraction
 	st.note = reason
@@ -143,7 +165,8 @@ func (e *Engine) consider(st *state, in *Input, now time.Time) bool {
 		e.logf("info", "%s: set %s because %s", st.name, desc, reason)
 	}
 	e.trial = &running{st: st, started: now,
-		Trial: Trial{Policy: st.name, Control: control, Time: now, Reason: reason, Before: base}}
+		Trial: Trial{Policy: st.name, Control: control, Time: now, Reason: reason, Before: base,
+			Target: metrics.ResourceNames[st.res] + " stall", BeforeTarget: base.Some[st.res]}}
 	return true
 }
 
@@ -160,12 +183,39 @@ func (e *Engine) describe(changes []settings.Change) string {
 	return strings.Join(parts, ", ")
 }
 
+// finishBaseline ends a yield policy's baseline and begins its trial, if the
+// case for one still stands.
+func (e *Engine) finishBaseline(t *running, in *Input, now time.Time) {
+	st := t.st
+	wait, ok := metrics.WaitPercent(t.delays, e.delays(st, in))
+	base, ok2 := e.Hist.Window(t.started)
+	changes, reason := st.plan(in)
+	if !ok || !ok2 || len(changes) == 0 || st.above.IsZero() {
+		st.note = "contention passed, or nothing else is waiting for a CPU"
+		st.cooldown = now.Add(seconds(st.cfg.Cooldown))
+		return
+	}
+	if e.begin(st, now, base, changes, reason) {
+		e.trial.Target, e.trial.BeforeTarget = "CPU wait of other processes", wait
+	}
+}
+
 // advance moves the running trial along and settles it when measured.
-func (e *Engine) advance(now time.Time) {
+func (e *Engine) advance(in *Input, now time.Time) {
 	t, ev := e.trial, &e.cfg.Evaluation
+	if t.baseline {
+		if now.Sub(t.started) >= seconds(ev.Baseline) {
+			e.trial = nil
+			e.finishBaseline(t, in, now)
+		}
+		return
+	}
 	if t.measure.IsZero() {
 		if now.Sub(t.started) >= seconds(ev.Stabilize) {
 			t.measure = now
+			if t.st.yield != nil {
+				t.delays = e.delays(t.st, in)
+			}
 		}
 		return
 	}
@@ -176,8 +226,13 @@ func (e *Engine) advance(now time.Time) {
 	st := t.st
 	natural, _ := e.ledger.natural(st.name)
 	var ok bool
-	if t.After, ok = e.Hist.Window(t.measure); ok {
-		t.Delta, t.Verdict, t.Detail = judge(ev, st.res, t.Before, t.After, natural)
+	t.After, ok = e.Hist.Window(t.measure)
+	t.AfterTarget = t.After.Some[st.res]
+	if st.yield != nil && ok {
+		t.AfterTarget, ok = metrics.WaitPercent(t.delays, e.delays(st, in))
+	}
+	if ok {
+		t.Delta, t.Verdict, t.Detail = judge(ev, &t.Trial, natural)
 	} else {
 		t.Verdict, t.Detail = Inconclusive, "too few samples"
 	}
@@ -242,6 +297,8 @@ func (e *Engine) Status(now time.Time) []PolicyStatus {
 			s.State = "paused by rollback"
 		case st.suspended != "":
 			s.State, s.Note = "suspended", st.suspended
+		case e.trial != nil && e.trial.st == st && e.trial.baseline:
+			s.State = "measuring baseline"
 		case e.trial != nil && e.trial.st == st && e.trial.Control:
 			s.State = "control trial"
 		case e.trial != nil && e.trial.st == st:

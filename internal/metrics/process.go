@@ -175,3 +175,52 @@ func Threads(root string, pid int) []Thread {
 	}
 	return out
 }
+
+// RunDelay is CPU time used and time spent waiting for a CPU, in nanoseconds.
+type RunDelay struct{ Run, Wait uint64 }
+
+// RunDelays snapshots every user thread whose process skip does not reject.
+func (c *Collector) RunDelays(skip func(name string) bool) map[int]RunDelay {
+	out := map[int]RunDelay{}
+	for _, p := range c.Processes(false) {
+		if skip(p.Name) {
+			continue
+		}
+		base := "/proc/" + strconv.Itoa(p.PID) + "/task"
+		dir, err := os.Open(c.root + base)
+		if err != nil {
+			continue
+		}
+		names, _ := dir.Readdirnames(-1)
+		dir.Close()
+		for _, n := range names {
+			tid, err := strconv.Atoi(n)
+			if err != nil {
+				continue
+			}
+			var v [2]uint64
+			if b, err := c.once(base + "/" + n + "/schedstat"); err == nil && numbers(b, v[:]) == 2 {
+				out[tid] = RunDelay{v[0], v[1]}
+			}
+		}
+	}
+	return out
+}
+
+// WaitPercent is the share of runnable time spent waiting, over threads that
+// are in both snapshots. ok is false if they barely ran.
+func WaitPercent(before, after map[int]RunDelay) (pct float64, ok bool) {
+	var run, wait float64
+	for tid, b := range before {
+		a, found := after[tid]
+		if !found || a.Run < b.Run || a.Wait < b.Wait {
+			continue // exited, or the ID was reused
+		}
+		run += float64(a.Run - b.Run)
+		wait += float64(a.Wait - b.Wait)
+	}
+	if run+wait < 1e8 {
+		return 0, false
+	}
+	return 100 * wait / (run + wait), true
+}

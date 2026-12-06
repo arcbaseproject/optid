@@ -146,3 +146,14 @@ func BenchmarkProcesses(b *testing.B) {
 		c.Processes(false)
 	}
 }
+
+func TestWaitPercent(t *testing.T) {
+	a := map[int]RunDelay{1: {0, 0}, 2: {5e9, 0}, 3: {0, 0}}
+	b := map[int]RunDelay{1: {1e9, 3e9}, 2: {1, 0}} // 2 was reused, 3 exited
+	if p, ok := WaitPercent(a, b); !ok || p != 75 {
+		t.Fatal(p, ok)
+	}
+	if _, ok := WaitPercent(a, a); ok {
+		t.Fatal("idle threads are not evidence")
+	}
+}

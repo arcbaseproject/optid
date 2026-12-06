@@ -160,7 +160,7 @@ func runDaemon(o *options) error {
 		if state.Name != old {
 			logf("info", "workload: %s (confidence %.2f)", state.Name, state.Confidence)
 		}
-		eng.Step(&engine.Input{Cfg: &cfg, Sample: s, Procs: scan, Get: mgr.Get, Workload: state.Name})
+		eng.Step(&engine.Input{Cfg: &cfg, Sample: s, Procs: scan, Get: mgr.Get, Workload: state.Name, RunDelays: col.RunDelays})
 
 		was := findings
 		findings = engine.Analyze(&cfg, &eng.Hist, s, procs)

@@ -19,6 +19,8 @@ type Input struct {
 	Procs    func() []metrics.Proc // scans on demand
 	Get      func(target string) (string, error)
 	Workload string
+	// RunDelays snapshots CPU waiting of threads outside the given processes.
+	RunDelays func(skip func(name string) bool) map[int]metrics.RunDelay
 }
 
 // policy proposes changes when its resource is under sustained pressure.
@@ -28,17 +30,20 @@ type policy struct {
 	res  int
 	cfg  *config.Policy
 	plan func(*Input) (changes []settings.Change, reason string)
+	// yield lists processes made to give way. System-wide PSI cannot show the
+	// benefit, since they wait instead, so everyone else's waiting is measured.
+	yield []string
 }
 
 func policies(c *config.Config) []policy {
 	p := &c.Policies
 	return []policy{
-		{"swappiness", metrics.Mem, &p.Swappiness.Policy, planSwappiness},
-		{"page_cluster", metrics.Mem, &p.PageCluster, planPageCluster},
-		{"governor", metrics.CPU, &p.Governor.Policy, planGovernor},
-		{"nice", metrics.CPU, &p.Nice.Policy, planNice},
-		{"io_priority", metrics.IO, &p.IOPriority.Policy, planIOPriority},
-		{"cgroup_memory", metrics.Mem, &p.CgroupMemory.Policy, planCgroup},
+		{"swappiness", metrics.Mem, &p.Swappiness.Policy, planSwappiness, nil},
+		{"page_cluster", metrics.Mem, &p.PageCluster, planPageCluster, nil},
+		{"governor", metrics.CPU, &p.Governor.Policy, planGovernor, nil},
+		{"nice", metrics.CPU, &p.Nice.Policy, planNice, p.Nice.Processes},
+		{"io_priority", metrics.IO, &p.IOPriority.Policy, planIOPriority, nil},
+		{"cgroup_memory", metrics.Mem, &p.CgroupMemory.Policy, planCgroup, nil},
 	}
 }
 
@@ -167,6 +172,9 @@ func planIOPriority(in *Input) ([]settings.Change, string) {
 }
 
 func planCgroup(in *Input) ([]settings.Change, string) {
+	if _, err := os.Stat(in.Root + "/sys/fs/cgroup/cgroup.controllers"); err != nil {
+		return nil, "cgroup v2 is not mounted at /sys/fs/cgroup"
+	}
 	var out []settings.Change
 	for _, g := range in.Cfg.Policies.CgroupMemory.Groups {
 		use, err := os.ReadFile(in.Root + "/sys/fs/cgroup/" + g.Path + "/memory.current")
