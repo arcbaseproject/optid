@@ -1,0 +1,5 @@
+#!/bin/sh
+# runsv starts this again when the sleep ends. A failure, such as no network, retries sooner.
+exec 2>&1
+/usr/local/sbin/optid-update && exec sleep 86400
+exec sleep 3600

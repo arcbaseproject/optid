@@ -128,6 +128,26 @@ has won for `workload_dwell` seconds.
 
 ## Installation
 
+On x86_64 Linux, with curl and OpenSSL 3:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/arcbaseproject/optid/main/get.sh | sudo sh
+```
+
+This installs Optid and turns on daily updates. It does not start the daemon; see
+below for that. Updates run as root, so each release must be signed by the key in
+[get.sh](get.sh). An update restarts Optid if it is running, and is refused if the
+new version rejects your configuration.
+
+```sh
+sudo optid-update                                    # update now
+sudo unlink /var/service/optid-update                # stop updates (runit)
+sudo systemctl disable --now optid-update.timer      # stop updates (systemd)
+sudo optid-uninstall
+```
+
+From source, without turning on updates:
+
 ```sh
 make
 sudo ./install.sh         # installs files; never enables or starts a service
