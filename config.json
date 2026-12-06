@@ -1,0 +1,23 @@
+{
+    "dry_run": true,
+    "log_level": "info",
+    "psi_events": true,
+    "workload_dwell": 15,
+    "intervals": { "idle": 10, "normal": 5, "intensive": 2, "process_scan": 15 },
+    "thresholds": { "memory": 5, "cpu": 10, "io": 5, "temperature_c": 95 },
+    "analysis": { "memory": true, "prediction": true, "cpu": true, "io": true, "processes": true },
+    "evaluation": {
+        "baseline": 30, "stabilize": 15, "measure": 30,
+        "improvement_percent": 20, "regression_percent": 15, "min_change": 1,
+        "cpu_tolerance": 25, "rate_tolerance": 75,
+        "min_controls": 3, "control_fraction": 0.25
+    },
+    "policies": {
+        "swappiness":    { "enabled": false, "enter": 5, "exit": 1, "sustain": 30, "cooldown": 300, "target": 150 },
+        "page_cluster":  { "enabled": false, "enter": 5, "exit": 1, "sustain": 30, "cooldown": 300 },
+        "governor":      { "enabled": false, "enter": 20, "exit": 5, "sustain": 30, "cooldown": 300, "target": "performance" },
+        "nice":          { "enabled": false, "enter": 20, "exit": 5, "sustain": 30, "cooldown": 300, "processes": [], "level": 10 },
+        "io_priority":   { "enabled": false, "enter": 10, "exit": 2, "sustain": 30, "cooldown": 300, "processes": [], "level": 7 },
+        "cgroup_memory": { "enabled": false, "enter": 10, "exit": 2, "sustain": 30, "cooldown": 300, "groups": [] }
+    }
+}

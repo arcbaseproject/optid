@@ -1,0 +1,33 @@
+[Unit]
+Description=Adaptive Linux resource daemon
+Documentation=file:///usr/local/share/doc/optid/README.md
+
+[Service]
+ExecStart=/usr/local/bin/optid run
+Restart=on-failure
+RestartSec=5
+StateDirectory=optid
+StateDirectoryMode=0700
+RuntimeDirectory=optid
+RuntimeDirectoryMode=0700
+
+# SYS_NICE: restore priorities. SYS_PTRACE: read other processes' I/O counters.
+CapabilityBoundingSet=CAP_SYS_NICE CAP_SYS_PTRACE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+# ProtectKernelTunables and ProtectControlGroups stay off: they would block
+# /proc/sys, /sys and cgroup writes.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+#!/bin/sh
+# svlogd rotates by size, so logging stays bounded.
+[ -d /var/log/optid ] || install -d -m 0750 /var/log/optid || exit 1
+exec svlogd /var/log/optid
