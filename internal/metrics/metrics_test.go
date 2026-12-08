@@ -157,3 +157,16 @@ func TestWaitPercent(t *testing.T) {
 		t.Fatal("idle threads are not evidence")
 	}
 }
+
+func TestFirstThrottle(t *testing.T) {
+	r := t.TempDir()
+	const count = "sys/devices/system/cpu/cpu0/thermal_throttle/core_throttle_count"
+	put(t, r, count, "0\n")
+	c := NewCollector(r)
+	c.discover()
+	c.thermal()
+	put(t, r, count, "3\n")
+	if c.thermal(); c.s.Throttles != 3 {
+		t.Fatal(c.s.Throttles)
+	}
+}

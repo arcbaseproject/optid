@@ -169,6 +169,7 @@ type Collector struct {
 	lastVM       vmCounters
 	lastThrottle uint64
 	vmOK         bool
+	throttleOK   bool
 	discovered   time.Time
 	slow         time.Time
 
@@ -454,10 +455,10 @@ func (c *Collector) thermal() {
 		v, _ := c.readNumber(&c.throttle[i])
 		throttles += v
 	}
-	if c.lastThrottle > 0 {
+	if c.throttleOK {
 		s.Throttles = sub(throttles, c.lastThrottle)
 	}
-	c.lastThrottle = throttles
+	c.lastThrottle, c.throttleOK = throttles, true
 }
 
 func (c *Collector) glob(pattern string) []source {
