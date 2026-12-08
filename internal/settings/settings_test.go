@@ -3,8 +3,11 @@ package settings
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -220,4 +223,27 @@ func TestLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
+}
+
+// Exercises the real system calls on a child process. Lowering priority needs no privilege.
+func TestRealPriorities(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	defer cmd.Process.Kill()
+	pid := cmd.Process.Pid
+	low, _ := strconv.Atoi(IOPriority(7))
+	for kind, v := range map[string]int{"nice": 19, "ioprio": low} {
+		if err := setPrio(kind, pid, v); err != nil {
+			t.Fatal(kind, err)
+		}
+		if got, err := getPrio(kind, pid); err != nil || got != v {
+			t.Fatal(kind, got, err)
+		}
+		if _, err := getPrio(kind, 1<<30); !errors.Is(err, syscall.ESRCH) {
+			t.Fatal(kind, err)
+		}
+	}
 }
