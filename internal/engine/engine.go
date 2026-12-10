@@ -48,7 +48,8 @@ type Engine struct {
 func New(cfg *config.Config, mgr *settings.Manager, l *Ledger, logf func(level, format string, a ...any)) *Engine {
 	e := &Engine{cfg: cfg, mgr: mgr, ledger: l, logf: logf, coin: rand.Float64}
 	for _, p := range policies(cfg) {
-		if p.cfg.Enabled {
+		// A dry run changes nothing, so every policy can collect control trials.
+		if p.cfg.Enabled || cfg.DryRun {
 			e.states = append(e.states, &state{policy: p, suspended: l.condemned(p.name)})
 		}
 	}

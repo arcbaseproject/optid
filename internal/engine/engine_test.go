@@ -188,6 +188,18 @@ func TestDryRunNeverWrites(t *testing.T) {
 	}
 }
 
+func TestDryRunTrialsDisabledPolicies(t *testing.T) {
+	r := newRig(t, 0)
+	r.cfg.DryRun = true
+	r.cfg.Policies.Swappiness.Enabled = false
+	r.e = New(r.cfg, r.mgr, r.ledger, func(l, f string, a ...any) { t.Logf(l+" "+f, a...) })
+	r.run(600, 20)
+	r.want("60")
+	if len(r.ledger.Trials) == 0 {
+		t.Fatal("dry run skipped a disabled policy")
+	}
+}
+
 func TestLearnsToStop(t *testing.T) {
 	r := newRig(t, 3)
 	for range 5 {

@@ -34,7 +34,7 @@ func TestDaemonLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var s Status
-	if err := json.Unmarshal(b, &s); err != nil || !s.DryRun || s.Sample == nil || len(s.Policies) != 1 {
+	if err := json.Unmarshal(b, &s); err != nil || !s.DryRun || s.Sample == nil || len(s.Policies) != 6 { // dry run lists every policy
 		t.Fatalf("%v %s", err, b)
 	}
 	if st, _ := os.Stat(filepath.Join(dir, "optid/socket")); st.Mode().Perm() != 0o600 {

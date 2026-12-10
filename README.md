@@ -45,7 +45,8 @@ control trials, which measure the same way but change nothing. The first
 `min_controls` trials of each policy are controls, then a random
 `control_fraction` of them. A change counts as an improvement only if stalls fell
 by `improvement_percent` points more than in the controls. Every dry-run
-trial is a control, so running dry first also collects this data.
+trial is a control, and a dry run tries every policy, enabled or not, so running
+dry first also collects this data.
 
 ### Learning
 
